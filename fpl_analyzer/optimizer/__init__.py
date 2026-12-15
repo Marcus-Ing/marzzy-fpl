@@ -35,6 +35,7 @@ class OptimizationResult:
     pool_size: int = 0
     notes: list[str] = field(default_factory=list)
     owned_scored: list[ScoredPlayer] = field(default_factory=list)
+    pool: dict[int, ScoredPlayer] = field(default_factory=dict)
 
     @property
     def recommendation(self) -> TransferPlan:
@@ -97,6 +98,7 @@ def optimize_team(
             pool_size=len(pool),
             notes=notes,
             owned_scored=owned,
+            pool=pool,
         )
 
 

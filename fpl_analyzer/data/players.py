@@ -53,6 +53,7 @@ class Player:
     total_points: int
     minutes: int
     starts: int
+    clean_sheets: int
     expected_goals: float
     expected_assists: float
     expected_goal_involvements: float
@@ -91,6 +92,7 @@ def parse_players(bootstrap: dict[str, Any]) -> dict[int, Player]:
             total_points=int(row.get("total_points") or 0),
             minutes=int(row.get("minutes") or 0),
             starts=int(row.get("starts") or 0),
+            clean_sheets=int(row.get("clean_sheets") or 0),
             expected_goals=_float(row.get("expected_goals")),
             expected_assists=_float(row.get("expected_assists")),
             expected_goal_involvements=_float(

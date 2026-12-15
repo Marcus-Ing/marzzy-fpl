@@ -11,7 +11,8 @@ _ROOT = Path(__file__).resolve().parents[2]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from fpl_analyzer.api.fpl_api import FplApiError  # noqa: E402
+from fpl_analyzer.analysis.rankings import RankingsBundle, build_rankings  # noqa: E402
+from fpl_analyzer.api.fpl_api import FplApi, FplApiError  # noqa: E402
 from fpl_analyzer.config import RULES  # noqa: E402
 from fpl_analyzer.data.players import Position  # noqa: E402
 from fpl_analyzer.optimizer import OptimizationResult, optimize_team  # noqa: E402
@@ -29,7 +30,6 @@ st.markdown(
       .block-container { padding-top: 1rem; padding-bottom: 2rem; max-width: 1120px; }
       div[data-testid="stMetricValue"] { font-size: 1.15rem; }
       div[data-testid="stMetricLabel"] { font-size: 0.8rem; }
-      /* Make tabs more obvious */
       button[data-baseweb="tab"] {
         font-size: 0.95rem !important;
         font-weight: 600 !important;
@@ -80,6 +80,13 @@ def _load(team_id: int, horizon: int, max_transfers: int) -> OptimizationResult:
     return optimize_team(
         team_id, horizon=horizon, max_transfers=max_transfers
     )
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def _load_rankings() -> RankingsBundle:
+    with FplApi() as api:
+        bootstrap = api.bootstrap_static()
+    return build_rankings(bootstrap, try_understat=True)
 
 
 def _plan_title(plan) -> str:
@@ -140,6 +147,95 @@ def render_pitch(lineup) -> None:
         + "</div>",
         unsafe_allow_html=True,
     )
+
+
+def _role_label(is_starter: bool, is_captain: bool, is_vice: bool) -> str:
+    if is_captain:
+        return "XI · C"
+    if is_vice:
+        return "XI · VC" if is_starter else "BN · VC"
+    return "XI" if is_starter else "Bench"
+
+
+def _render_my_squad(result: OptimizationResult) -> None:
+    squad = result.analysis.squad
+    scored_map = {p.element_id: p for p in result.owned_scored}
+    rows = []
+    for sp in squad.players:
+        scored = scored_map.get(sp.element_id)
+        total_pts = (
+            scored.player.total_points if scored is not None else None
+        )
+        rows.append(
+            {
+                "#": sp.squad_slot,
+                "Player": sp.web_name,
+                "Pos": sp.position.short_name,
+                "Club": sp.club_short,
+                "XI / bench": _role_label(
+                    sp.is_starter, sp.is_captain, sp.is_vice_captain
+                ),
+                "C / VC": (
+                    "C"
+                    if sp.is_captain
+                    else ("VC" if sp.is_vice_captain else "")
+                ),
+                "Season pts": total_pts,
+            }
+        )
+    st.caption(
+        "Your actual 15 — season total FPL points (`total_points` from the "
+        "official API), current XI/bench and captain/vice."
+    )
+    st.dataframe(rows, use_container_width=True, hide_index=True)
+
+
+def _ranking_table(bundle_section) -> None:
+    st.markdown(f"##### {bundle_section.title}")
+    st.caption(f"{bundle_section.metric_help} · {bundle_section.source_note}")
+    rows = []
+    for row in bundle_section.rows[:40]:
+        item: dict = {
+            "#": row.rank,
+            "Player": row.player,
+            "Pos": row.position,
+            "Club": row.club,
+        }
+        if row.position == "DEF" and row.secondary is not None:
+            item[row.secondary_label or "xA"] = row.secondary
+            item["Clean sheets"] = row.clean_sheets
+            item["xA + CS"] = row.metric
+        elif row.position == "GKP":
+            item["Clean sheets"] = row.clean_sheets
+        else:
+            item[row.metric_label] = row.metric
+        item["Season pts"] = row.total_points
+        item["Source"] = row.source
+        rows.append(item)
+    st.dataframe(rows, use_container_width=True, hide_index=True)
+
+
+def _render_rankings() -> None:
+    with st.spinner("Loading rankings…"):
+        try:
+            rankings = _load_rankings()
+        except FplApiError as exc:
+            st.error(str(exc))
+            return
+        except Exception:
+            st.error("Could not load player rankings right now.")
+            return
+
+    st.info(rankings.overall_source_note)
+    mid, defence, gkp = st.tabs(
+        ["MID / FWD (xG)", "DEF (xA + CS)", "GKP (clean sheets)"]
+    )
+    with mid:
+        _ranking_table(rankings.mid_fwd)
+    with defence:
+        _ranking_table(rankings.defence)
+    with gkp:
+        _ranking_table(rankings.goalkeepers)
 
 
 def main() -> None:
@@ -206,7 +302,9 @@ def main() -> None:
                 st.error(str(exc))
                 st.stop()
             except Exception:
-                st.error("Could not load that team. Check the Team ID and try again.")
+                st.error(
+                    "Could not load that team. Check the Team ID and try again."
+                )
                 st.stop()
 
     result: OptimizationResult = st.session_state["result"]
@@ -216,7 +314,6 @@ def main() -> None:
     rec = search.recommendation
     lu = rec.lineup
 
-    # --- Compact header only (no wall of content) ---
     st.subheader(squad.team_name)
     st.caption(
         f"{squad.manager_name} · GW{analysis.target_event}"
@@ -231,17 +328,31 @@ def main() -> None:
     h3.metric("Squad value", _money(squad.team_value))
     h4.metric("XI xPts", f"{lu.xi_xpts:.1f}")
 
-    # --- Tabs at top of main content ---
-    tab_overview, tab_plans, tab_xpts, tab_squad, tab_alts, tab_chips = st.tabs(
+    (
+        tab_squad,
+        tab_rankings,
+        tab_overview,
+        tab_plans,
+        tab_xpts,
+        tab_alts,
+        tab_chips,
+    ) = st.tabs(
         [
+            "My squad",
+            "Rankings",
             "Overview",
             "Plans & strategy",
             "xPts table",
-            "Squad",
             "Other options",
             "Chips",
         ]
     )
+
+    with tab_squad:
+        _render_my_squad(result)
+
+    with tab_rankings:
+        _render_rankings()
 
     with tab_overview:
         left, right = st.columns((1.35, 1), gap="large")
@@ -340,29 +451,6 @@ def main() -> None:
                     top.horizon_xpts.as_table(),
                     use_container_width=True,
                     hide_index=True,
-                )
-
-    with tab_squad:
-        scored_map = {p.element_id: p for p in result.owned_scored}
-        rows = []
-        for p in squad.players:
-            s = scored_map.get(p.element_id)
-            rows.append(
-                {
-                    "#": p.squad_slot,
-                    "Pos": p.position.short_name,
-                    "Club": p.club_short,
-                    "Player": p.web_name,
-                    "Role": "XI" if p.is_starter else "BN",
-                    "Sell": _money(p.selling_price),
-                    "xPts": round(s.xpts_horizon, 1) if s else None,
-                }
-            )
-        st.dataframe(rows, use_container_width=True, hide_index=True)
-        with st.expander("Suggested bench order"):
-            for i, p in enumerate(lu.bench, start=1):
-                st.write(
-                    f"{i}. {p.web_name} ({p.club_short}) — {p.xpts_horizon:.1f}"
                 )
 
     with tab_alts:

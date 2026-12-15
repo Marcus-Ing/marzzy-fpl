@@ -30,6 +30,7 @@ def _player(eid: int, pos: Position, team: int, name: str) -> Player:
         total_points=40,
         minutes=600,
         starts=7,
+        clean_sheets=2,
         expected_goals=1.0,
         expected_assists=0.5,
         expected_goal_involvements=1.5,
