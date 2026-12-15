@@ -187,7 +187,8 @@ def _render_my_squad(result: OptimizationResult) -> None:
         "Your actual 15 — season total FPL points (`total_points` from the "
         "official API), current XI/bench and captain/vice."
     )
-    st.dataframe(rows, use_container_width=True, hide_index=True)
+    # Tall enough that all 15 rows are visible without an inner scrollbar.
+    st.dataframe(rows, use_container_width=True, hide_index=True, height=560)
 
 
 def _ranking_table(bundle_section) -> None:
