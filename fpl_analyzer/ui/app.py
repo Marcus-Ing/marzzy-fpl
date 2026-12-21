@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import sys
 from pathlib import Path
 
@@ -10,6 +11,13 @@ import streamlit as st
 _ROOT = Path(__file__).resolve().parents[2]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
+
+# Streamlit Cloud can rerun a newly deployed app.py while an older
+# fpl_analyzer.analysis.rankings module is still cached in sys.modules.
+import fpl_analyzer.analysis.rankings as _rankings_mod  # noqa: E402
+
+if not hasattr(_rankings_mod, "OverallPointsRanking"):
+    importlib.reload(_rankings_mod)
 
 from fpl_analyzer.analysis.rankings import (  # noqa: E402
     OverallPointsRanking,
