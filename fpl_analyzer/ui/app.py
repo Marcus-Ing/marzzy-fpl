@@ -11,7 +11,11 @@ _ROOT = Path(__file__).resolve().parents[2]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from fpl_analyzer.analysis.rankings import RankingsBundle, build_rankings  # noqa: E402
+from fpl_analyzer.analysis.rankings import (  # noqa: E402
+    OverallPointsRanking,
+    RankingsBundle,
+    build_rankings,
+)
 from fpl_analyzer.api.fpl_api import FplApi, FplApiError  # noqa: E402
 from fpl_analyzer.config import RULES  # noqa: E402
 from fpl_analyzer.data.players import Position  # noqa: E402
@@ -27,7 +31,7 @@ st.set_page_config(
 st.markdown(
     """
     <style>
-      .block-container { padding-top: 1rem; padding-bottom: 2rem; max-width: 1120px; }
+      .block-container { padding-top: 1rem; padding-bottom: 2rem; max-width: 1280px; }
       div[data-testid="stMetricValue"] { font-size: 1.15rem; }
       div[data-testid="stMetricLabel"] { font-size: 0.8rem; }
       button[data-baseweb="tab"] {
@@ -86,7 +90,8 @@ def _load(team_id: int, horizon: int, max_transfers: int) -> OptimizationResult:
 def _load_rankings() -> RankingsBundle:
     with FplApi() as api:
         bootstrap = api.bootstrap_static()
-    return build_rankings(bootstrap, try_understat=True)
+        fixtures = api.fixtures()
+    return build_rankings(bootstrap, fixtures=fixtures, try_understat=True)
 
 
 def _plan_title(plan) -> str:
@@ -191,6 +196,24 @@ def _render_my_squad(result: OptimizationResult) -> None:
     st.dataframe(rows, use_container_width=True, hide_index=True, height=560)
 
 
+def _overall_points_table(overall: OverallPointsRanking) -> None:
+    st.markdown(f"##### {overall.title}")
+    st.caption(f"{overall.metric_help} · {overall.source_note}")
+    rows = []
+    for row in overall.rows:
+        item: dict = {
+            "#": row.rank,
+            "Player": row.player,
+            "Pos": row.position,
+            "Club": row.club,
+            "Total pts": row.total_points,
+        }
+        for gw, opponent in zip(overall.gameweeks, row.opponents):
+            item[f"GW{gw}"] = opponent
+        rows.append(item)
+    st.dataframe(rows, use_container_width=True, hide_index=True, height=560)
+
+
 def _ranking_table(bundle_section) -> None:
     st.markdown(f"##### {bundle_section.title}")
     st.caption(f"{bundle_section.metric_help} · {bundle_section.source_note}")
@@ -228,9 +251,16 @@ def _render_rankings() -> None:
             return
 
     st.info(rankings.overall_source_note)
-    mid, defence, gkp = st.tabs(
-        ["MID / FWD (xG)", "DEF (xA + CS)", "GKP (clean sheets)"]
+    overall, mid, defence, gkp = st.tabs(
+        [
+            "Overall points",
+            "MID / FWD (xG)",
+            "DEF (xA + CS)",
+            "GKP (clean sheets)",
+        ]
     )
+    with overall:
+        _overall_points_table(rankings.overall_points)
     with mid:
         _ranking_table(rankings.mid_fwd)
     with defence:
